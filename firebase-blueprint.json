@@ -1,0 +1,434 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Authenticated Google user profile and Zenith OS desktop workspace preferences stored per user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Authentication UID matching request.auth.uid"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google account display name (1 to 120 characters)"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google account email address (up to 254 characters)"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google profile photo URL (up to 1024 characters)"
+        },
+        "theme": {
+          "type": "string",
+          "description": "Zenith OS appearance mode",
+          "enum": ["light", "dark"]
+        },
+        "accentColor": {
+          "type": "string",
+          "description": "6-digit hex accent color string (e.g. #0a84ff)"
+        },
+        "wallpaperId": {
+          "type": "string",
+          "description": "Active Zenith OS wallpaper preset identifier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp populated via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp populated via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "theme",
+        "accentColor",
+        "wallpaperId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreApp": {
+      "title": "StoreApp",
+      "description": "Publicly published HTML/web application package shared across all signed-in Zenith OS users.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["Productivity", "Utilities", "Creativity", "Education", "Entertainment"]
+        },
+        "iconKey": { "type": "string" },
+        "description": { "type": "string" },
+        "developer": { "type": "string" },
+        "developerBio": { "type": "string" },
+        "changelog": { "type": "string" },
+        "publishMethod": {
+          "type": "string",
+          "enum": ["creator_studio", "html_upload", "paste_html", "zip_archive", "vfs_file", "url_wrapper", "aetherapp_json"]
+        },
+        "sourceUrl": { "type": "string" },
+        "entryHtml": { "type": "string" },
+        "filesHtml": { "type": "string" },
+        "filesCss": { "type": "string" },
+        "filesJs": { "type": "string" },
+        "permissions": { "type": "array" },
+        "requiredServices": { "type": "array" },
+        "supportedFileTypes": { "type": "array" },
+        "minAetherOS": { "type": "string" },
+        "defaultWidth": { "type": "integer" },
+        "defaultHeight": { "type": "integer" },
+        "multiWindow": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "appId",
+        "authorUid",
+        "authorName",
+        "visibility",
+        "name",
+        "version",
+        "category",
+        "iconKey",
+        "description",
+        "developer",
+        "publishMethod",
+        "entryHtml",
+        "permissions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeviceRecord": {
+      "title": "DeviceRecord",
+      "description": "Registered Zenith OS device bound to a Google account for Zenith Sync and Zenith Share.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "platform": { "type": "string" },
+        "revoked": { "type": "boolean" },
+        "pairingVerified": { "type": "boolean" },
+        "syncEpoch": { "type": "integer" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "userId", "name", "platform", "revoked", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "SyncConfig": {
+      "title": "SyncConfig",
+      "description": "Account-wide Zenith Sync configuration, selective sync toggles, and global session epoch.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string" },
+        "userId": { "type": "string" },
+        "syncEpoch": { "type": "integer" },
+        "paused": { "type": "boolean" },
+        "selectiveSyncJson": { "type": "string" },
+        "lastSyncDeviceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "userId", "syncEpoch", "paused", "selectiveSyncJson", "createdAt", "updatedAt"]
+    },
+    "SyncItem": {
+      "title": "SyncItem",
+      "description": "Versioned Zenith Sync payload envelope scoped by category and scopeKey.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["personalization", "apps", "vfs", "notesCalendar", "browserData", "settings"]
+        },
+        "scopeKey": { "type": "string" },
+        "revision": { "type": "integer" },
+        "hash": { "type": "string" },
+        "payloadJson": { "type": "string" },
+        "previousJson": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "category", "scopeKey", "revision", "hash", "payloadJson", "deviceId", "deleted", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SyncHistoryEntry": {
+      "title": "SyncHistoryEntry",
+      "description": "Audit log of completed, paused, or conflicted Zenith Sync runs.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "status": { "type": "string" },
+        "summary": { "type": "string" },
+        "itemsPushed": { "type": "integer" },
+        "itemsPulled": { "type": "integer" },
+        "conflictsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "deviceId", "deviceName", "status", "summary", "itemsPushed", "itemsPulled", "conflictsCount", "createdAt"]
+    },
+    "VaultMeta": {
+      "title": "VaultMeta",
+      "description": "Client-wrapped Password Vault DEK metadata (AES-GCM wrapped ciphertexts only, zero plaintext secrets).",
+      "type": "object",
+      "properties": {
+        "metaId": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "primaryVerifier": { "type": "string" },
+        "recoveryVerifier": { "type": "string" },
+        "wrappedDekPrimary": { "type": "string" },
+        "wrappedDekRecovery": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["metaId", "keyVersion", "primaryVerifier", "recoveryVerifier", "wrappedDekPrimary", "wrappedDekRecovery", "deviceId", "createdAt", "updatedAt"]
+    },
+    "VaultEntry": {
+      "title": "VaultEntry",
+      "description": "Client-encrypted Password Vault item (AES-GCM-256 ciphertext + IV + salt only).",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string" },
+        "keyVersion": { "type": "integer" },
+        "salt": { "type": "string" },
+        "iv": { "type": "string" },
+        "cipher": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "clientUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "keyVersion", "salt", "iv", "cipher", "deviceId", "deleted", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "ShareSession": {
+      "title": "ShareSession",
+      "description": "Authenticated WebRTC signaling & temporary encrypted relay session for Zenith Share.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "pairingCodeHash": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderDeviceId": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "receiverDeviceId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "transportMode": { "type": "string", "enum": ["pending", "webrtc", "relay"] },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "offered", "accepted", "transferring", "completed", "declined", "cancelled", "expired"]
+        },
+        "manifestJson": { "type": "string" },
+        "offerSdp": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "senderIceJson": { "type": "string" },
+        "receiverIceJson": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "senderUid", "senderName", "senderDeviceId", "participantUids", "transportMode", "status", "manifestJson", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "ShareRelayChunk": {
+      "title": "ShareRelayChunk",
+      "description": "Ephemeral AES-GCM encrypted file chunk for Zenith Share relay fallback when WebRTC P2P cannot traverse NAT.",
+      "type": "object",
+      "properties": {
+        "chunkId": { "type": "string" },
+        "fileId": { "type": "string" },
+        "chunkIndex": { "type": "integer" },
+        "senderUid": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "iv": { "type": "string" },
+        "cipher": { "type": "string" },
+        "sha256": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chunkId", "fileId", "chunkIndex", "senderUid", "participantUids", "iv", "cipher", "sha256", "createdAt"]
+    },
+    "ZenithIdHandle": {
+      "title": "ZenithIdHandle",
+      "description": "Unique Zenith OS communication handle claimed by an authenticated Google user (zero PII, maps handle -> ownerUid).",
+      "type": "object",
+      "properties": {
+        "zenithId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["zenithId", "ownerUid", "displayName", "visibility", "createdAt", "updatedAt"]
+    },
+    "ZenithMailAccount": {
+      "title": "ZenithMailAccount",
+      "description": "Maps a Firebase Auth UID to their active Zenith OS Mail User ID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "zenithId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "zenithId", "displayName", "createdAt", "updatedAt"]
+    },
+    "ZenithInboxMail": {
+      "title": "ZenithInboxMail",
+      "description": "Cross-user Zenith OS Mail message delivered to recipient's inbox.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderZenithId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientZenithId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "subject": { "type": "string" },
+        "body": { "type": "string" },
+        "folder": { "type": "string", "enum": ["inbox", "starred", "trash"] },
+        "read": { "type": "boolean" },
+        "starred": { "type": "boolean" },
+        "attachmentName": { "type": "string" },
+        "attachmentJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messageId",
+        "senderUid",
+        "senderZenithId",
+        "senderName",
+        "recipientUid",
+        "recipientZenithId",
+        "subject",
+        "body",
+        "folder",
+        "read",
+        "starred",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ZenithSentMail": {
+      "title": "ZenithSentMail",
+      "description": "Sender's own copy of sent or trashed Zenith OS Mail messages synced across their devices.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderZenithId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientZenithId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "subject": { "type": "string" },
+        "body": { "type": "string" },
+        "folder": { "type": "string", "enum": ["sent", "drafts", "trash"] },
+        "read": { "type": "boolean" },
+        "starred": { "type": "boolean" },
+        "attachmentName": { "type": "string" },
+        "attachmentJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "messageId",
+        "senderUid",
+        "senderZenithId",
+        "senderName",
+        "recipientZenithId",
+        "subject",
+        "body",
+        "folder",
+        "read",
+        "starred",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Per-user authenticated Google profile and Zenith OS desktop preferences document."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceRecord" },
+      "description": "Registered and authorized devices belonging to the signed-in user."
+    },
+    "/users/{userId}/sync_state/{docId}": {
+      "schema": { "$ref": "#/entities/SyncConfig" },
+      "description": "Sync engine state, selective sync toggles, and global sign-out epoch."
+    },
+    "/users/{userId}/sync_items/{itemId}": {
+      "schema": { "$ref": "#/entities/SyncItem" },
+      "description": "Synced user personalization, apps, files, and settings payloads."
+    },
+    "/users/{userId}/sync_history/{entryId}": {
+      "schema": { "$ref": "#/entities/SyncHistoryEntry" },
+      "description": "Audit log entries of Zenith Sync operations."
+    },
+    "/users/{userId}/vault_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/VaultMeta" },
+      "description": "Encrypted Password Vault key-wrapping metadata (KEK-wrapped DEKs)."
+    },
+    "/users/{userId}/vault/{entryId}": {
+      "schema": { "$ref": "#/entities/VaultEntry" },
+      "description": "Client-encrypted Password Vault entries."
+    },
+    "/users/{userId}/sent_mail/{messageId}": {
+      "schema": { "$ref": "#/entities/ZenithSentMail" },
+      "description": "Synced Sent and Draft copies of Zenith Mail messages owned by the user."
+    },
+    "/zenith_ids/{zenithId}": {
+      "schema": { "$ref": "#/entities/ZenithIdHandle" },
+      "description": "Public directory of unique Zenith Mail User IDs mapped to Firebase UIDs."
+    },
+    "/zenith_accounts/{uid}": {
+      "schema": { "$ref": "#/entities/ZenithMailAccount" },
+      "description": "Active Zenith Mail User ID profile per signed-in UID."
+    },
+    "/mail_inbox/{messageId}": {
+      "schema": { "$ref": "#/entities/ZenithInboxMail" },
+      "description": "Cross-user Zenith Mail inbox messages delivered to authenticated recipients."
+    },
+    "/store_apps/{appId}": {
+      "schema": { "$ref": "#/entities/StoreApp" },
+      "description": "Global App Store community applications published from Creator Hub and readable by all signed-in Zenith OS users."
+    },
+    "/share_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ShareSession" },
+      "description": "Authenticated pairing and signaling sessions for Zenith Share."
+    },
+    "/share_sessions/{sessionId}/relay_chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ShareRelayChunk" },
+      "description": "Temporary client-encrypted relay chunks deleted upon transfer completion or cancellation."
+    }
+  }
+}

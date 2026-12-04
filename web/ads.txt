@@ -1,0 +1,4 @@
+# Google AdSense Authorized Digital Sellers (ads.txt) Template
+# Replace pub-0000000000000000 below with your real AdSense Publisher ID
+# before deploying to Cloudflare Pages for ad monetization:
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

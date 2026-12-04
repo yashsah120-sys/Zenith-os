@@ -1,0 +1,6 @@
+{
+  "name": "Zenith OS",
+  "description": "Zenith OS — desktop-class workspace environment built with HTML5, CSS3, Vanilla JS, IndexedDB, and localStorage, packaged for Web, Cloudflare Pages/Workers, and Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

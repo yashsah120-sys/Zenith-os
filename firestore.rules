@@ -1,0 +1,692 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSessionId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidZenithHandle(handle) {
+      return handle is string && handle.size() >= 3 && handle.size() <= 32 && handle.matches('^[a-z0-9][a-z0-9_\\-]{2,31}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isActiveDevice(userId, deviceId) {
+      return isValidId(deviceId) &&
+             exists(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId)) &&
+             get(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId)).data.revoked == false;
+    }
+
+    function isValidUserWorkspace(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 120 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 254)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1024)) &&
+             data.theme in ['light', 'dark'] &&
+             data.accentColor is string &&
+             data.accentColor.matches('^#[0-9a-fA-F]{6}$') &&
+             data.wallpaperId is string &&
+             data.wallpaperId.size() >= 1 &&
+             data.wallpaperId.size() <= 80;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserWorkspace(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'theme', 'accentColor', 'wallpaperId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'theme', 'accentColor', 'wallpaperId', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserWorkspace(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'theme', 'accentColor', 'wallpaperId', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Registered devices (revoked == true blocks device writes/gate checks in Firestore rules)
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(deviceId) &&
+                         incoming().deviceId == deviceId &&
+                         incoming().userId == userId &&
+                         incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+                         incoming().platform is string && incoming().platform.size() >= 1 && incoming().platform.size() <= 40 &&
+                         incoming().revoked is bool &&
+                         (!('pairingVerified' in incoming()) || incoming().pairingVerified is bool) &&
+                         (!('syncEpoch' in incoming()) || (incoming().syncEpoch is int && incoming().syncEpoch >= 0)) &&
+                         incoming().keys().hasAll(['deviceId', 'userId', 'name', 'platform', 'revoked', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['deviceId', 'userId', 'name', 'platform', 'revoked', 'pairingVerified', 'syncEpoch', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                         incoming().lastSeenAt is timestamp && incoming().lastSeenAt <= request.time &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(deviceId) &&
+                         incoming().deviceId == existing().deviceId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+                         incoming().platform is string && incoming().platform.size() >= 1 && incoming().platform.size() <= 40 &&
+                         incoming().revoked is bool &&
+                         (!('pairingVerified' in incoming()) || incoming().pairingVerified is bool) &&
+                         (!('syncEpoch' in incoming()) || (incoming().syncEpoch is int && incoming().syncEpoch >= 0)) &&
+                         incoming().lastSeenAt is timestamp && incoming().lastSeenAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'platform', 'revoked', 'pairingVerified', 'syncEpoch', 'lastSeenAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(deviceId);
+      }
+
+      // Account-wide sync configuration & epoch
+      match /sync_state/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().docId == docId &&
+                         incoming().userId == userId &&
+                         incoming().syncEpoch is int && incoming().syncEpoch >= 0 &&
+                         incoming().paused is bool &&
+                         incoming().selectiveSyncJson is string && incoming().selectiveSyncJson.size() <= 4096 &&
+                         (!('lastSyncDeviceId' in incoming()) || (incoming().lastSyncDeviceId is string && incoming().lastSyncDeviceId.size() <= 128)) &&
+                         incoming().keys().hasAll(['docId', 'userId', 'syncEpoch', 'paused', 'selectiveSyncJson', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['docId', 'userId', 'syncEpoch', 'paused', 'selectiveSyncJson', 'lastSyncDeviceId', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().docId == existing().docId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().syncEpoch is int && incoming().syncEpoch >= existing().syncEpoch &&
+                         incoming().paused is bool &&
+                         incoming().selectiveSyncJson is string && incoming().selectiveSyncJson.size() <= 4096 &&
+                         (!('lastSyncDeviceId' in incoming()) || (incoming().lastSyncDeviceId is string && incoming().lastSyncDeviceId.size() <= 128)) &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['syncEpoch', 'paused', 'selectiveSyncJson', 'lastSyncDeviceId', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      // Synced items (writes require non-revoked registered device)
+      match /sync_items/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().itemId == itemId &&
+                         incoming().category in ['personalization', 'apps', 'vfs', 'notesCalendar', 'browserData', 'settings'] &&
+                         incoming().scopeKey is string && incoming().scopeKey.size() >= 1 && incoming().scopeKey.size() <= 160 &&
+                         incoming().revision is int && incoming().revision >= 1 &&
+                         incoming().hash is string && incoming().hash.size() >= 1 && incoming().hash.size() <= 128 &&
+                         incoming().payloadJson is string && incoming().payloadJson.size() <= 420000 &&
+                         (!('previousJson' in incoming()) || (incoming().previousJson is string && incoming().previousJson.size() <= 200000)) &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().deleted is bool &&
+                         incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0 &&
+                         incoming().keys().hasAll(['itemId', 'category', 'scopeKey', 'revision', 'hash', 'payloadJson', 'deviceId', 'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['itemId', 'category', 'scopeKey', 'revision', 'hash', 'payloadJson', 'previousJson', 'deviceId', 'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().itemId == existing().itemId &&
+                         incoming().category == existing().category &&
+                         incoming().scopeKey == existing().scopeKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().revision is int && incoming().revision >= 1 &&
+                         incoming().hash is string && incoming().hash.size() >= 1 && incoming().hash.size() <= 128 &&
+                         incoming().payloadJson is string && incoming().payloadJson.size() <= 420000 &&
+                         (!('previousJson' in incoming()) || (incoming().previousJson is string && incoming().previousJson.size() <= 200000)) &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().deleted is bool &&
+                         incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0 &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'hash', 'payloadJson', 'previousJson', 'deviceId', 'deleted', 'clientUpdatedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Sync audit history logs
+      match /sync_history/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().entryId == entryId &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().deviceName is string && incoming().deviceName.size() >= 1 && incoming().deviceName.size() <= 80 &&
+                         incoming().status in ['idle', 'syncing', 'paused', 'offline', 'error', 'conflict', 'success'] &&
+                         incoming().summary is string && incoming().summary.size() <= 500 &&
+                         incoming().itemsPushed is int && incoming().itemsPushed >= 0 &&
+                         incoming().itemsPulled is int && incoming().itemsPulled >= 0 &&
+                         incoming().conflictsCount is int && incoming().conflictsCount >= 0 &&
+                         incoming().keys().hasAll(['entryId', 'deviceId', 'deviceName', 'status', 'summary', 'itemsPushed', 'itemsPulled', 'conflictsCount', 'createdAt']) &&
+                         incoming().keys().hasOnly(['entryId', 'deviceId', 'deviceName', 'status', 'summary', 'itemsPushed', 'itemsPulled', 'conflictsCount', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // Zero-plaintext Password Vault key-wrapping metadata
+      match /vault_meta/{metaId} {
+        allow get: if isOwner(userId) && isValidId(metaId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(metaId) &&
+                         incoming().metaId == metaId &&
+                         incoming().keyVersion is int && incoming().keyVersion >= 1 &&
+                         incoming().primaryVerifier is string && incoming().primaryVerifier.size() >= 16 && incoming().primaryVerifier.size() <= 2048 &&
+                         incoming().recoveryVerifier is string && incoming().recoveryVerifier.size() >= 16 && incoming().recoveryVerifier.size() <= 2048 &&
+                         incoming().wrappedDekPrimary is string && incoming().wrappedDekPrimary.size() >= 16 && incoming().wrappedDekPrimary.size() <= 4096 &&
+                         incoming().wrappedDekRecovery is string && incoming().wrappedDekRecovery.size() >= 16 && incoming().wrappedDekRecovery.size() <= 4096 &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().keys().hasAll(['metaId', 'keyVersion', 'primaryVerifier', 'recoveryVerifier', 'wrappedDekPrimary', 'wrappedDekRecovery', 'deviceId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['metaId', 'keyVersion', 'primaryVerifier', 'recoveryVerifier', 'wrappedDekPrimary', 'wrappedDekRecovery', 'deviceId', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(metaId) &&
+                         incoming().metaId == existing().metaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keyVersion is int && incoming().keyVersion >= 1 &&
+                         incoming().primaryVerifier is string && incoming().primaryVerifier.size() >= 16 && incoming().primaryVerifier.size() <= 2048 &&
+                         incoming().recoveryVerifier is string && incoming().recoveryVerifier.size() >= 16 && incoming().recoveryVerifier.size() <= 2048 &&
+                         incoming().wrappedDekPrimary is string && incoming().wrappedDekPrimary.size() >= 16 && incoming().wrappedDekPrimary.size() <= 4096 &&
+                         incoming().wrappedDekRecovery is string && incoming().wrappedDekRecovery.size() >= 16 && incoming().wrappedDekRecovery.size() <= 4096 &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['keyVersion', 'primaryVerifier', 'recoveryVerifier', 'wrappedDekPrimary', 'wrappedDekRecovery', 'deviceId', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(metaId);
+      }
+
+      // Zero-plaintext Password Vault encrypted items (strictly rejects plaintext fields)
+      match /vault/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().entryId == entryId &&
+                         incoming().keyVersion is int && incoming().keyVersion >= 1 &&
+                         incoming().salt is string && incoming().salt.size() >= 8 && incoming().salt.size() <= 512 &&
+                         incoming().iv is string && incoming().iv.size() >= 8 && incoming().iv.size() <= 512 &&
+                         incoming().cipher is string && incoming().cipher.size() >= 8 && incoming().cipher.size() <= 65536 &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().deleted is bool &&
+                         incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0 &&
+                         incoming().keys().hasAll(['entryId', 'keyVersion', 'salt', 'iv', 'cipher', 'deviceId', 'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['entryId', 'keyVersion', 'salt', 'iv', 'cipher', 'deviceId', 'deleted', 'clientUpdatedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().entryId == existing().entryId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keyVersion is int && incoming().keyVersion >= 1 &&
+                         incoming().salt is string && incoming().salt.size() >= 8 && incoming().salt.size() <= 512 &&
+                         incoming().iv is string && incoming().iv.size() >= 8 && incoming().iv.size() <= 512 &&
+                         incoming().cipher is string && incoming().cipher.size() >= 8 && incoming().cipher.size() <= 65536 &&
+                         incoming().deviceId is string && isActiveDevice(userId, incoming().deviceId) &&
+                         incoming().deleted is bool &&
+                         incoming().clientUpdatedAt is int && incoming().clientUpdatedAt >= 0 &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['keyVersion', 'salt', 'iv', 'cipher', 'deviceId', 'deleted', 'clientUpdatedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // Synced Sent & Draft copies of Zenith Mail messages (strictly owner-scoped)
+      match /sent_mail/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().messageId == messageId &&
+                         incoming().senderUid == userId &&
+                         isValidZenithHandle(incoming().senderZenithId) &&
+                         incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 120 &&
+                         (!('recipientUid' in incoming()) || (incoming().recipientUid is string && incoming().recipientUid.size() <= 128)) &&
+                         isValidZenithHandle(incoming().recipientZenithId) &&
+                         (!('recipientName' in incoming()) || (incoming().recipientName is string && incoming().recipientName.size() <= 120)) &&
+                         incoming().subject is string && incoming().subject.size() <= 300 &&
+                         incoming().body is string && incoming().body.size() <= 120000 &&
+                         incoming().folder in ['sent', 'drafts', 'trash'] &&
+                         incoming().read is bool &&
+                         incoming().starred is bool &&
+                         (!('attachmentName' in incoming()) || (incoming().attachmentName is string && incoming().attachmentName.size() <= 160)) &&
+                         (!('attachmentJson' in incoming()) || (incoming().attachmentJson is string && incoming().attachmentJson.size() <= 250000)) &&
+                         incoming().keys().hasAll([
+                           'messageId', 'senderUid', 'senderZenithId', 'senderName',
+                           'recipientZenithId', 'subject', 'body', 'folder', 'read',
+                           'starred', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'messageId', 'senderUid', 'senderZenithId', 'senderName',
+                           'recipientUid', 'recipientZenithId', 'recipientName', 'subject',
+                           'body', 'folder', 'read', 'starred', 'attachmentName',
+                           'attachmentJson', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().messageId == existing().messageId &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().folder in ['sent', 'drafts', 'trash'] &&
+                         incoming().read is bool &&
+                         incoming().starred is bool &&
+                         incoming().subject is string && incoming().subject.size() <= 300 &&
+                         incoming().body is string && incoming().body.size() <= 120000 &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'recipientUid', 'recipientZenithId', 'recipientName', 'subject',
+                           'body', 'folder', 'read', 'starred', 'attachmentName',
+                           'attachmentJson', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+    }
+
+    function isValidStoreApp(data) {
+      return data.appId is string &&
+             data.appId.matches('^[a-zA-Z0-9_\\-]{3,41}$') &&
+             data.authorUid is string &&
+             data.authorUid.size() >= 1 &&
+             data.authorUid.size() <= 128 &&
+             data.authorName is string &&
+             data.authorName.size() >= 1 &&
+             data.authorName.size() <= 120 &&
+             data.visibility == 'public' &&
+             data.name is string &&
+             data.name.size() >= 2 &&
+             data.name.size() <= 80 &&
+             data.version is string &&
+             data.version.matches('^\\d+\\.\\d+(\\.\\d+)?$') &&
+             data.version.size() <= 24 &&
+             data.category in ['Productivity', 'Utilities', 'Creativity', 'Education', 'Entertainment'] &&
+             data.iconKey is string &&
+             data.iconKey.size() >= 1 &&
+             data.iconKey.size() <= 40 &&
+             data.description is string &&
+             data.description.size() >= 1 &&
+             data.description.size() <= 500 &&
+             data.developer is string &&
+             data.developer.size() >= 1 &&
+             data.developer.size() <= 120 &&
+             (!('developerBio' in data) || (data.developerBio is string && data.developerBio.size() <= 300)) &&
+             (!('changelog' in data) || (data.changelog is string && data.changelog.size() <= 400)) &&
+             data.publishMethod in ['creator_studio', 'html_upload', 'paste_html', 'zip_archive', 'vfs_file', 'url_wrapper', 'aetherapp_json'] &&
+             (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1024 && (data.sourceUrl == '' || data.sourceUrl.matches('^https?://.*')))) &&
+             data.entryHtml is string &&
+             data.entryHtml.size() >= 10 &&
+             data.entryHtml.size() <= 450000 &&
+             (!('filesHtml' in data) || (data.filesHtml is string && data.filesHtml.size() <= 200000)) &&
+             (!('filesCss' in data) || (data.filesCss is string && data.filesCss.size() <= 100000)) &&
+             (!('filesJs' in data) || (data.filesJs is string && data.filesJs.size() <= 150000)) &&
+             data.permissions is list &&
+             data.permissions.size() <= 10 &&
+             (!('requiredServices' in data) || (data.requiredServices is list && data.requiredServices.size() <= 10)) &&
+             (!('supportedFileTypes' in data) || (data.supportedFileTypes is list && data.supportedFileTypes.size() <= 20)) &&
+             (!('minAetherOS' in data) || (data.minAetherOS is string && data.minAetherOS.size() >= 1 && data.minAetherOS.size() <= 20)) &&
+             (!('defaultWidth' in data) || (data.defaultWidth is int && data.defaultWidth >= 240 && data.defaultWidth <= 2000)) &&
+             (!('defaultHeight' in data) || (data.defaultHeight is int && data.defaultHeight >= 200 && data.defaultHeight <= 1600)) &&
+             (!('multiWindow' in data) || data.multiWindow is bool);
+    }
+
+    match /store_apps/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && (resource == null || existing().visibility == 'public' || existing().authorUid == request.auth.uid);
+      allow list: if isSignedIn() && existing().visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidId(appId) &&
+                       incoming().appId == appId &&
+                       incoming().authorUid == request.auth.uid &&
+                       isValidStoreApp(incoming()) &&
+                       incoming().keys().hasAll([
+                         'appId', 'authorUid', 'authorName', 'visibility', 'name',
+                         'version', 'category', 'iconKey', 'description', 'developer',
+                         'publishMethod', 'entryHtml', 'permissions', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'appId', 'authorUid', 'authorName', 'visibility', 'name',
+                         'version', 'category', 'iconKey', 'description', 'developer',
+                         'developerBio', 'changelog', 'publishMethod', 'sourceUrl',
+                         'entryHtml', 'filesHtml', 'filesCss', 'filesJs', 'permissions',
+                         'requiredServices', 'supportedFileTypes', 'minAetherOS',
+                         'defaultWidth', 'defaultHeight', 'multiWindow', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(appId) &&
+                       existing().authorUid == request.auth.uid &&
+                       incoming().appId == existing().appId &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidStoreApp(incoming()) &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'authorName', 'visibility', 'name', 'version', 'category',
+                         'iconKey', 'description', 'developer', 'developerBio', 'changelog',
+                         'publishMethod', 'sourceUrl', 'entryHtml', 'filesHtml', 'filesCss',
+                         'filesJs', 'permissions', 'requiredServices', 'supportedFileTypes',
+                         'minAetherOS', 'defaultWidth', 'defaultHeight', 'multiWindow', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(appId) &&
+                       existing().authorUid == request.auth.uid;
+    }
+
+    // Zenith Share WebRTC signaling & ephemeral encrypted relay (no public listings!)
+    match /share_sessions/{sessionId} {
+      allow list: if isSignedIn() &&
+                     (resource.data.senderUid == request.auth.uid ||
+                      request.auth.uid in resource.data.participantUids);
+
+      allow get: if isSignedIn() &&
+                    isValidSessionId(sessionId) &&
+                    (resource == null ||
+                     existing().senderUid == request.auth.uid ||
+                     request.auth.uid in existing().participantUids ||
+                     (existing().status in ['waiting', 'offered'] && request.time < existing().expiresAt));
+
+      allow create: if isSignedIn() &&
+                       isValidSessionId(sessionId) &&
+                       incoming().sessionId == sessionId &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 120 &&
+                       incoming().senderDeviceId is string && incoming().senderDeviceId.size() >= 1 && incoming().senderDeviceId.size() <= 128 &&
+                       incoming().participantUids is list &&
+                       incoming().participantUids.size() == 1 &&
+                       request.auth.uid in incoming().participantUids &&
+                       incoming().transportMode in ['pending', 'webrtc', 'relay'] &&
+                       incoming().status in ['waiting', 'offered'] &&
+                       incoming().manifestJson is string && incoming().manifestJson.size() <= 120000 &&
+                       (!('pairingCodeHash' in incoming()) || (incoming().pairingCodeHash is string && incoming().pairingCodeHash.size() <= 128)) &&
+                       (!('offerSdp' in incoming()) || (incoming().offerSdp is string && incoming().offerSdp.size() <= 65536)) &&
+                       (!('senderIceJson' in incoming()) || (incoming().senderIceJson is string && incoming().senderIceJson.size() <= 65536)) &&
+                       incoming().expiresAt is timestamp && incoming().expiresAt > request.time &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasAll(['sessionId', 'senderUid', 'senderName', 'senderDeviceId', 'participantUids', 'transportMode', 'status', 'manifestJson', 'expiresAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'sessionId', 'pairingCodeHash', 'senderUid', 'senderName', 'senderDeviceId',
+                         'receiverUid', 'receiverName', 'receiverDeviceId', 'participantUids',
+                         'transportMode', 'status', 'manifestJson', 'offerSdp', 'answerSdp',
+                         'senderIceJson', 'receiverIceJson', 'expiresAt', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidSessionId(sessionId) &&
+                       incoming().sessionId == existing().sessionId &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().expiresAt == existing().expiresAt &&
+                       incoming().participantUids is list &&
+                       incoming().participantUids.size() >= 1 &&
+                       incoming().participantUids.size() <= 2 &&
+                       existing().senderUid in incoming().participantUids &&
+                       incoming().transportMode in ['pending', 'webrtc', 'relay'] &&
+                       incoming().status in ['waiting', 'offered', 'accepted', 'transferring', 'completed', 'declined', 'cancelled', 'expired'] &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         // Existing participant updating signaling / progress / status
+                         (request.auth.uid in existing().participantUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'receiverUid', 'receiverName', 'receiverDeviceId', 'participantUids',
+                            'transportMode', 'status', 'manifestJson', 'offerSdp', 'answerSdp',
+                            'senderIceJson', 'receiverIceJson', 'updatedAt'
+                          ])) ||
+                         // Joining peer claiming exact session ID prior to expiration
+                         (request.time < existing().expiresAt &&
+                          existing().status in ['waiting', 'offered'] &&
+                          existing().participantUids.size() == 1 &&
+                          request.auth.uid in incoming().participantUids &&
+                          incoming().receiverUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'receiverUid', 'receiverName', 'receiverDeviceId', 'participantUids',
+                            'transportMode', 'status', 'answerSdp', 'receiverIceJson', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidSessionId(sessionId) &&
+                       existing().senderUid == request.auth.uid;
+
+      match /relay_chunks/{chunkId} {
+        allow get: if isSignedIn() &&
+                      isValidId(chunkId) &&
+                      (resource == null || request.auth.uid in existing().participantUids);
+
+        allow list: if isSignedIn() &&
+                       request.auth.uid in resource.data.participantUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(chunkId) &&
+                         incoming().chunkId == chunkId &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().participantUids is list &&
+                         incoming().participantUids.size() <= 2 &&
+                         request.auth.uid in incoming().participantUids &&
+                         request.auth.uid in get(/databases/$(database)/documents/share_sessions/$(sessionId)).data.participantUids &&
+                         incoming().participantUids.hasAll(get(/databases/$(database)/documents/share_sessions/$(sessionId)).data.participantUids) &&
+                         get(/databases/$(database)/documents/share_sessions/$(sessionId)).data.participantUids.hasAll(incoming().participantUids) &&
+                         incoming().fileId is string && incoming().fileId.size() >= 1 && incoming().fileId.size() <= 128 &&
+                         incoming().chunkIndex is int && incoming().chunkIndex >= 0 &&
+                         incoming().iv is string && incoming().iv.size() >= 8 && incoming().iv.size() <= 512 &&
+                         incoming().cipher is string && incoming().cipher.size() >= 8 && incoming().cipher.size() <= 300000 &&
+                         incoming().sha256 is string && incoming().sha256.size() >= 16 && incoming().sha256.size() <= 128 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().keys().hasAll(['chunkId', 'fileId', 'chunkIndex', 'senderUid', 'participantUids', 'iv', 'cipher', 'sha256', 'createdAt']) &&
+                         incoming().keys().hasOnly(['chunkId', 'fileId', 'chunkIndex', 'senderUid', 'participantUids', 'iv', 'cipher', 'sha256', 'createdAt']);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(chunkId) &&
+                         request.auth.uid in existing().participantUids;
+      }
+    }
+
+    // Zenith Mail User ID handle registry (zero PII: maps zenithId -> ownerUid & displayName)
+    match /zenith_ids/{zenithId} {
+      allow get: if isSignedIn() && isValidZenithHandle(zenithId);
+      allow list: if isSignedIn() && existing().visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidZenithHandle(zenithId) &&
+                       incoming().zenithId == zenithId &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 1 &&
+                       incoming().displayName.size() <= 120 &&
+                       (!('photoUrl' in incoming()) || (incoming().photoUrl is string && incoming().photoUrl.size() <= 1024)) &&
+                       incoming().visibility == 'public' &&
+                       incoming().keys().hasAll(['zenithId', 'ownerUid', 'displayName', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['zenithId', 'ownerUid', 'displayName', 'photoUrl', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidZenithHandle(zenithId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().zenithId == existing().zenithId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 1 &&
+                       incoming().displayName.size() <= 120 &&
+                       (!('photoUrl' in incoming()) || (incoming().photoUrl is string && incoming().photoUrl.size() <= 1024)) &&
+                       incoming().visibility == 'public' &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'visibility', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidZenithHandle(zenithId) &&
+                       existing().ownerUid == request.auth.uid;
+    }
+
+    // Active Zenith User ID profile per signed-in UID
+    match /zenith_accounts/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+                       isValidId(uid) &&
+                       incoming().uid == uid &&
+                       isValidZenithHandle(incoming().zenithId) &&
+                       getAfter(/databases/$(database)/documents/zenith_ids/$(incoming().zenithId)).data.ownerUid == request.auth.uid &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 1 &&
+                       incoming().displayName.size() <= 120 &&
+                       (!('photoUrl' in incoming()) || (incoming().photoUrl is string && incoming().photoUrl.size() <= 1024)) &&
+                       incoming().keys().hasAll(['uid', 'zenithId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'zenithId', 'displayName', 'photoUrl', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(uid) &&
+                       isValidId(uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidZenithHandle(incoming().zenithId) &&
+                       getAfter(/databases/$(database)/documents/zenith_ids/$(incoming().zenithId)).data.ownerUid == request.auth.uid &&
+                       incoming().displayName is string &&
+                       incoming().displayName.size() >= 1 &&
+                       incoming().displayName.size() <= 120 &&
+                       (!('photoUrl' in incoming()) || (incoming().photoUrl is string && incoming().photoUrl.size() <= 1024)) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['zenithId', 'displayName', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isOwner(uid) && isValidId(uid);
+    }
+
+    // Cross-user Zenith Mail inbox (strict recipient read/update/delete, verified sender -> recipient write)
+    match /mail_inbox/{messageId} {
+      allow get: if isSignedIn() &&
+                    isValidId(messageId) &&
+                    (resource == null ||
+                     existing().recipientUid == request.auth.uid ||
+                     existing().senderUid == request.auth.uid);
+
+      allow list: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       incoming().messageId == messageId &&
+                       incoming().senderUid == request.auth.uid &&
+                       isValidId(incoming().recipientUid) &&
+                       isValidZenithHandle(incoming().senderZenithId) &&
+                       isValidZenithHandle(incoming().recipientZenithId) &&
+                       get(/databases/$(database)/documents/zenith_ids/$(incoming().senderZenithId)).data.ownerUid == request.auth.uid &&
+                       get(/databases/$(database)/documents/zenith_ids/$(incoming().recipientZenithId)).data.ownerUid == incoming().recipientUid &&
+                       incoming().senderName is string && incoming().senderName.size() >= 1 && incoming().senderName.size() <= 120 &&
+                       (!('recipientName' in incoming()) || (incoming().recipientName is string && incoming().recipientName.size() <= 120)) &&
+                       incoming().subject is string && incoming().subject.size() <= 300 &&
+                       incoming().body is string && incoming().body.size() <= 120000 &&
+                       incoming().folder == 'inbox' &&
+                       incoming().read == false &&
+                       incoming().starred is bool &&
+                       (!('attachmentName' in incoming()) || (incoming().attachmentName is string && incoming().attachmentName.size() <= 160)) &&
+                       (!('attachmentJson' in incoming()) || (incoming().attachmentJson is string && incoming().attachmentJson.size() <= 250000)) &&
+                       incoming().keys().hasAll([
+                         'messageId', 'senderUid', 'senderZenithId', 'senderName',
+                         'recipientUid', 'recipientZenithId', 'subject', 'body',
+                         'folder', 'read', 'starred', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'messageId', 'senderUid', 'senderZenithId', 'senderName',
+                         'recipientUid', 'recipientZenithId', 'recipientName', 'subject',
+                         'body', 'folder', 'read', 'starred', 'attachmentName',
+                         'attachmentJson', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       existing().recipientUid == request.auth.uid &&
+                       incoming().messageId == existing().messageId &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().senderZenithId == existing().senderZenithId &&
+                       incoming().senderName == existing().senderName &&
+                       incoming().recipientUid == existing().recipientUid &&
+                       incoming().recipientZenithId == existing().recipientZenithId &&
+                       incoming().subject == existing().subject &&
+                       incoming().body == existing().body &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().folder in ['inbox', 'starred', 'trash'] &&
+                       incoming().read is bool &&
+                       incoming().starred is bool &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['folder', 'read', 'starred', 'updatedAt']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       existing().recipientUid == request.auth.uid;
+    }
+  }
+}

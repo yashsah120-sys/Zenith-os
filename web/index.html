@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1a33" />
+  <meta name="description" content="Zenith OS — Modern browser-based desktop operating system with advanced window management, Files, Compass Browser, productivity suite, and IndexedDB persistence." />
+  <title>Zenith OS</title>
+  <link rel="icon" type="image/png" href="./assets/icons/icon-192.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/desktop.css" />
+  <link rel="stylesheet" href="./css/windows.css" />
+  <link rel="stylesheet" href="./css/apps.css" />
+</head>
+<body>
+  <div id="aether-root" class="aether-root">
+    <!-- Wallpaper Layer -->
+    <div id="wallpaper-layer" class="wallpaper-layer" aria-hidden="true">
+      <canvas id="ambient-wallpaper-canvas" class="ambient-wallpaper-canvas" aria-hidden="true"></canvas>
+    </div>
+    <div id="brightness-dimmer" class="brightness-dimmer" aria-hidden="true"></div>
+
+    <!-- Top Menu Bar -->
+    <header id="menu-bar" class="menu-bar glass-bar" role="menubar" aria-label="Zenith OS Menu Bar">
+      <div class="menu-bar-left">
+        <button id="btn-system-menu" class="menu-pill menu-brand-btn" aria-haspopup="true" aria-expanded="false" title="Zenith OS Menu">
+          <span class="brand-glyph" id="brand-glyph"></span>
+        </button>
+        <span id="active-app-name" class="menu-active-app">Files</span>
+        <nav id="app-menu-items" class="app-menu-items" aria-label="Application Menu"></nav>
+        <div id="menu-running-apps" class="menu-running-apps hidden" aria-label="Running Applications"></div>
+      </div>
+      <div class="menu-bar-right">
+        <button id="btn-live-activity" class="menu-pill menu-live-pill hidden" aria-haspopup="true" aria-expanded="false" title="Live Activities & Background Tasks">
+          <span class="live-activity-dot" aria-hidden="true"></span>
+          <span id="live-activity-label">0 Active</span>
+        </button>
+        <button id="btn-focus-pill" class="menu-pill menu-focus-pill hidden" title="Focus Mode Active — Click to Stop">
+          <span id="focus-pill-label">Focus</span>
+        </button>
+        <span id="net-status-pill" class="menu-pill menu-net-pill" title="Network & Offline Mode Status">Online</span>
+        <button id="btn-profile-pill" class="menu-pill menu-profile-pill" aria-haspopup="true" title="Account, Sign-In & Profile Options">
+          <span class="profile-dot" id="profile-dot"></span>
+          <span id="profile-pill-label">Zenith User</span>
+        </button>
+        <button id="btn-spaces-indicator" class="menu-pill menu-space-pill" title="Workspaces & Mission Control">
+          <span id="spaces-label">Workspace 1</span>
+        </button>
+        <button id="btn-clipboard" class="menu-pill menu-icon-btn" title="Universal Clipboard" aria-label="Universal Clipboard"></button>
+        <button id="btn-spotlight" class="menu-pill menu-icon-btn" title="Command Center (Ctrl+Space)" aria-label="Command Center"></button>
+        <button id="btn-control-center" class="menu-pill menu-icon-btn" title="Control Center" aria-label="Control Center"></button>
+        <button id="btn-notification-center" class="menu-pill menu-clock-btn" title="Notification Center & Calendar" aria-label="Notification Center">
+          <span id="menu-clock-text">--:--</span>
+          <span id="notif-badge" class="notif-badge hidden">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Dropdown Menu Popover -->
+    <div id="menu-dropdown" class="glass-popover menu-dropdown hidden" role="menu"></div>
+    <div id="live-activity-popover" class="glass-popover live-activity-popover hidden" role="dialog" aria-label="Live Activities"></div>
+
+    <!-- Desktop Surface, Draggable Icons & Widgets -->
+    <main id="desktop-area" class="desktop-area" aria-label="Desktop">
+      <div id="desktop-icons" class="desktop-icons" aria-label="Desktop Icons"></div>
+      <div id="desktop-widgets" class="desktop-widgets" aria-label="Desktop Widgets"></div>
+      <div id="snap-preview" class="snap-preview hidden" aria-hidden="true"></div>
+      <div id="windows-layer" class="windows-layer" aria-live="polite"></div>
+    </main>
+
+    <!-- Context Menu -->
+    <div id="context-menu" class="glass-popover context-menu hidden" role="menu"></div>
+
+    <!-- Control Center Panel -->
+    <aside id="control-center" class="glass-panel control-center hidden" aria-label="Control Center"></aside>
+
+    <!-- Notification Center Panel -->
+    <aside id="notification-center" class="glass-panel notification-center hidden" aria-label="Notification Center"></aside>
+
+    <!-- Command Center Overlay -->
+    <div id="spotlight-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-label="Command Center">
+      <div class="glass-panel spotlight-modal">
+        <div class="spotlight-input-row">
+          <span id="spotlight-icon" class="spotlight-search-icon"></span>
+          <input id="spotlight-input" type="search" class="spotlight-input" placeholder="Search apps, files, contacts, settings, commands, math, or 24 c to f..." autocomplete="off" />
+          <kbd class="spotlight-kbd">ESC</kbd>
+        </div>
+        <div id="spotlight-results" class="spotlight-results"></div>
+      </div>
+    </div>
+
+    <!-- Launchpad Overlay -->
+    <div id="launchpad-overlay" class="launchpad-overlay hidden" role="dialog" aria-modal="true" aria-label="Applications Launchpad">
+      <div class="launchpad-inner">
+        <div class="launchpad-search-wrap">
+          <span class="launchpad-search-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+          </span>
+          <input id="launchpad-search" type="search" class="launchpad-search" placeholder="Search" autocomplete="off" />
+        </div>
+        <div id="launchpad-cats" class="launchpad-cats"></div>
+        <div id="launchpad-grid" class="launchpad-grid"></div>
+      </div>
+    </div>
+
+    <!-- Mission Control Overlay -->
+    <div id="mission-control-overlay" class="mission-control-overlay hidden" role="dialog" aria-modal="true" aria-label="Mission Control">
+      <div class="mc-spaces-bar" id="mc-spaces-bar"></div>
+      <div class="mc-windows-grid" id="mc-windows-grid"></div>
+      <div class="mc-hint">Click a window to focus, drag/assign between workspaces, or press Esc to return</div>
+    </div>
+
+    <!-- Alt+Tab Window Switcher HUD -->
+    <div id="switcher-hud" class="switcher-hud hidden" role="dialog" aria-label="Window Switcher"></div>
+
+    <!-- Widget Studio Overlay -->
+    <div id="widget-studio-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-label="Widget Studio">
+      <div class="glass-panel widget-studio-modal" id="widget-studio-body"></div>
+    </div>
+
+    <!-- Quick Share Overlay -->
+    <div id="quickshare-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-label="Quick Share">
+      <div class="glass-panel quickshare-modal" id="quickshare-body"></div>
+    </div>
+
+    <!-- Quick Note Overlay -->
+    <div id="quicknote-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-label="Quick Note">
+      <div class="glass-panel quickshare-modal" id="quicknote-body" style="max-width:460px;"></div>
+    </div>
+
+    <!-- First-Launch Welcome & Setup Wizard -->
+    <div id="welcome-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true" aria-label="Welcome to Zenith OS">
+      <div class="glass-panel welcome-modal" id="welcome-body"></div>
+    </div>
+
+    <!-- Bottom Dock -->
+    <footer id="dock-container" class="dock-container" aria-label="Dock">
+      <nav id="dock" class="dock glass-dock" aria-label="Application Dock"></nav>
+    </footer>
+
+    <!-- Toast / System Banner Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Confirmation Dialog Modal -->
+    <div id="confirm-overlay" class="overlay-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="glass-panel confirm-modal">
+        <h3 id="confirm-title" class="confirm-title">Confirm Action</h3>
+        <p id="confirm-message" class="confirm-message"></p>
+        <div class="confirm-actions">
+          <button id="confirm-cancel" class="btn btn-secondary">Cancel</button>
+          <button id="confirm-ok" class="btn btn-danger">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lock Screen -->
+    <section id="lock-screen" class="lock-screen" aria-label="Lock Screen">
+      <div class="lock-backdrop"></div>
+      <div class="lock-content">
+        <div class="lock-time-group">
+          <div id="lock-date" class="lock-date">Saturday, November 21</div>
+          <div id="lock-time" class="lock-time">09:20</div>
+        </div>
+        <div class="lock-user-card">
+          <div class="lock-avatar" id="lock-avatar">Z</div>
+          <div class="lock-username" id="lock-username">Zenith User</div>
+          <div class="lock-local-badge" id="lock-local-badge">Local Profile</div>
+          <div class="lock-auth-cluster">
+            <div class="lock-passcode-row hidden" id="lock-passcode-row">
+              <input id="lock-passcode-input" type="password" class="lock-passcode-input" placeholder="Enter Password" aria-label="Passcode" />
+            </div>
+            <button id="btn-unlock" class="btn-unlock" aria-label="Unlock">
+              <span class="btn-unlock-label">Unlock</span>
+              <span class="btn-unlock-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+          <div id="lock-error" class="lock-error hidden">Incorrect passcode</div>
+          <div id="lock-profiles-row" class="lock-profiles-row"></div>
+          <div id="lock-signin-options" class="lock-signin-options"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Hidden file input for global import -->
+  <input id="global-file-input" type="file" multiple class="hidden" />
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

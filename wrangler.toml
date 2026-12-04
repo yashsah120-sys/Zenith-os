@@ -1,0 +1,5 @@
+name = "aetheros-27-desktop"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./web"
